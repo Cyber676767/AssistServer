@@ -1780,6 +1780,7 @@ async function postImportantBanner() {
     if (!res.ok) throw new Error(await res.text());
     showImportantBanner(text);
     document.getElementById('important-text').value = '';
+    clearPostDraft('important-text');
     notifyVisitors();
     showToast('Important banner pinned for all visitors!', 'success');
   } catch(e) { showToast('Failed: ' + e.message, 'error'); }
@@ -2345,8 +2346,73 @@ function renderIncidents(incidents) {
     });
   });
 
+  // The list refreshes on its own (new posts, Discord status, update log).
+  // Keep whatever an admin is typing or has selected while that happens.
+  const snap = snapshotIncidentEditor(el);
   el.innerHTML = html;
+  restoreIncidentEditor(el, snap);
 }
+
+function snapshotIncidentEditor(root) {
+  const snap = { values: {}, tabs: {}, focusId: null, selStart: 0, selEnd: 0, scrolls: {} };
+  root.querySelectorAll('textarea[id], select[id], input[id]').forEach(f => {
+    snap.values[f.id] = f.value;
+    if (f.tagName === 'TEXTAREA') snap.scrolls[f.id] = f.scrollTop;
+  });
+  root.querySelectorAll('.inc-tab-content[id^="tab-edit-"]').forEach(t => {
+    snap.tabs[t.id.slice('tab-edit-'.length)] = t.style.display !== 'none' ? 'edit' : 'add';
+  });
+  const active = document.activeElement;
+  if (active && root.contains(active) && active.id) {
+    snap.focusId = active.id;
+    try { snap.selStart = active.selectionStart; snap.selEnd = active.selectionEnd; } catch (e) {}
+  }
+  return snap;
+}
+
+function restoreIncidentEditor(root, snap) {
+  if (!snap) return;
+  for (const [id, tab] of Object.entries(snap.tabs)) {
+    const add = document.getElementById(`tab-add-${id}`), edit = document.getElementById(`tab-edit-${id}`);
+    if (!add || !edit) continue;
+    add.style.display = tab === 'add' ? 'flex' : 'none';
+    edit.style.display = tab === 'edit' ? 'flex' : 'none';
+    root.querySelectorAll('.inc-tab').forEach(b => { if (b.dataset.id === id) b.classList.toggle('active', b.dataset.tab === tab); });
+  }
+  // selects first, then text (so an edit dropdown can't overwrite typed text)
+  const fields = [...root.querySelectorAll('select[id]'), ...root.querySelectorAll('textarea[id], input[id]')];
+  fields.forEach(f => {
+    if (!(f.id in snap.values)) return;
+    if (f.tagName === 'SELECT' && ![...f.options].some(o => o.value === snap.values[f.id])) return;
+    f.value = snap.values[f.id];
+    if (f.id in snap.scrolls) f.scrollTop = snap.scrolls[f.id];
+  });
+  if (snap.focusId) {
+    const f = document.getElementById(snap.focusId);
+    if (f && root.contains(f)) {
+      f.focus({ preventScroll: true });
+      try { f.setSelectionRange(snap.selStart, snap.selEnd); } catch (e) {}
+    }
+  }
+}
+
+// Drafts for the two post boxes survive refreshes and reloads until posted.
+const DRAFT_BOXES = ['update-text', 'important-text'];
+document.addEventListener('input', e => {
+  if (DRAFT_BOXES.includes(e.target.id)) {
+    try { localStorage.setItem('assistbot-draft:' + e.target.id, e.target.value); } catch (err) {}
+  }
+});
+function restorePostDrafts() {
+  DRAFT_BOXES.forEach(id => {
+    const box = document.getElementById(id);
+    let saved = null;
+    try { saved = localStorage.getItem('assistbot-draft:' + id); } catch (e) {}
+    if (box && saved && !box.value) box.value = saved;
+  });
+}
+function clearPostDraft(id) { try { localStorage.removeItem('assistbot-draft:' + id); } catch (e) {} }
+restorePostDrafts();
 
 document.getElementById('incident-list').addEventListener('click', function(e) {
   // Delete
@@ -2469,6 +2535,7 @@ async function postUpdate() {
     await insertUpdate(newUpdate);
     customUpdates.unshift(newUpdate);
     document.getElementById('update-text').value = '';
+    clearPostDraft('update-text');
     renderIncidents(currentIncidentFeedCache);
     addLog('update', `<strong>Incident saved</strong> for ${esc(service)}`);
     notifyVisitors();
