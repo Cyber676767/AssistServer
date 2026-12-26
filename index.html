@@ -561,6 +561,18 @@
     .inc-update-body.rich strong { color: var(--text); }
     .inc-update-body.rich a { color: var(--blurple); }
     .inc-update-body.rich > :last-child { margin-bottom: 4px; }
+    #updatelog-card { gap: 10px; }
+    .ul-head { display: flex; align-items: center; gap: 10px; }
+    .ul-version { font-size: 12px; font-weight: 650; color: var(--blurple); border: 1px solid color-mix(in srgb, var(--blurple) 40%, transparent); border-radius: 999px; padding: 2px 9px; }
+    .ul-version:empty { display: none; }
+    .ul-sub { font-size: 13px; color: var(--faint); margin-top: -4px; }
+    .ul-sub code { font-size: 12px; background: var(--card-inner); padding: 1px 6px; border-radius: 6px; }
+    .ul-item { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+    .ul-item + .ul-item { margin-top: 10px; }
+    .ul-date { font-weight: 700; font-size: 14.5px; color: var(--text); }
+    .ul-item .inc-update-body.rich { margin-top: 8px; }
+    .ul-more { margin-top: 4px; align-self: flex-start; background: none; border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 8px 14px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .ul-more:hover { background: var(--card-inner); }
     .impact-note { display: block; font-size: 12px; font-weight: 500; margin-top: 3px; line-height: 1.35; }
     .sim-tag { font-size: 10px; font-weight: 700; color: var(--blurple); border: 1px solid color-mix(in srgb, var(--blurple) 45%, transparent); border-radius: 999px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
   </style>
@@ -984,6 +996,16 @@
         </div>
       </div>
 
+      <div class="card full-width" id="updatelog-card">
+        <div class="ul-head">
+          <div class="sec-title">AssistBot Update Log</div>
+          <span class="ul-version" id="ul-version"></span>
+        </div>
+        <div class="ul-sub">The same updates you see with <code>/assistupdates</code> in Discord.</div>
+        <div id="ul-list"><div class="sk-row"><div class="sk" style="width:220px;height:12px"></div></div></div>
+        <button class="ul-more" id="ul-more" type="button" hidden onclick="toggleUpdateLog()">Show all updates</button>
+      </div>
+
       <div class="card full-width" id="activity-log-card">
         <div class="sec-title">Activity Log</div>
         <div id="log-list" class="log-container">
@@ -1320,6 +1342,7 @@ async function checkBroadcast() {
         fetchStatus(true),
         loadUpdates().then(() => renderIncidents(currentIncidentFeedCache)),
         loadImportantBanner(),
+        loadUpdateLog(),
         loadForceStatus(),
         loadHiddenServices(),
         loadSplashBg().then(() => updateSplashStyleButtons(splashBgColor)),
@@ -2877,6 +2900,53 @@ function resetCountdown() {
   }, 1000);
 }
 
+// ── /assistupdates LOG (same entries the bot shows) ─────────────────────────
+const UPDATE_LOG_URL = 'https://assistbot.xyz/api/public/assist-updates';
+let _updateLog = [], _updateLogExpanded = false;
+
+function renderUpdateLog() {
+  const list = document.getElementById('ul-list');
+  const more = document.getElementById('ul-more');
+  if (!list) return;
+  if (!_updateLog.length) {
+    list.innerHTML = '<div class="no-incidents">No updates posted yet.</div>';
+    if (more) more.hidden = true;
+    return;
+  }
+  const shown = _updateLogExpanded ? _updateLog : _updateLog.slice(0, 3);
+  list.innerHTML = shown.map(u => `<div class="ul-item">
+      <div class="ul-date">${esc(u.date || 'Update')}</div>
+      <div class="inc-update-body rich">${formatUpdateBody(u.body)}</div>
+    </div>`).join('');
+  if (more) {
+    more.hidden = _updateLog.length <= 3;
+    more.textContent = _updateLogExpanded ? 'Show fewer' : `Show all ${_updateLog.length} updates`;
+  }
+}
+
+function toggleUpdateLog() { _updateLogExpanded = !_updateLogExpanded; renderUpdateLog(); }
+
+async function loadUpdateLog() {
+  try {
+    const res = await fetch(UPDATE_LOG_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    _updateLog = Array.isArray(data.entries) ? data.entries : [];
+    const v = document.getElementById('ul-version');
+    if (v) v.textContent = data.version ? 'v' + data.version : '';
+    try { localStorage.setItem('assistbot-update-log', JSON.stringify(data)); } catch (e) {}
+  } catch (e) {
+    // Bot offline: keep showing the last copy this browser saw
+    if (!_updateLog.length) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('assistbot-update-log') || 'null');
+        if (saved && Array.isArray(saved.entries)) _updateLog = saved.entries;
+      } catch (err) {}
+    }
+  }
+  renderUpdateLog();
+}
+
 // ── INIT ──────────────────────────────────────────────────────────────────────
 async function init() {
   applyTheme(localStorage.getItem('assistbot-theme') || 'dark');
@@ -2944,6 +3014,8 @@ async function init() {
 
   setInterval(fetchDiscordStatus, 120000);
   setInterval(loadDiscordSim, 15000); // everyone picks up simulation changes, no refresh needed
+  loadUpdateLog();
+  setInterval(loadUpdateLog, 60000);
   setInterval(async () => {
     if (isAdmin) return;
     await loadUpdates();
