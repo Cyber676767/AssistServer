@@ -553,6 +553,16 @@
     .admin-indicator { font-size: 11px; background: var(--rdim); color: var(--red); padding: 2px 6px; border-radius: 4px; font-weight: 600; margin-left: 4px; display: none; }
 
     @media(max-width:900px){ .sidebar { display:none } .grid2 { grid-template-columns: 1fr; } .full-width { grid-column: span 1; } .bars { display:none; } }
+    .inc-update-body.rich { display: block; margin-top: 6px; color: var(--muted); }
+    .inc-update-body.rich p { margin: 0 0 8px; }
+    .inc-update-body.rich ul { margin: 0 0 8px; padding-left: 20px; }
+    .inc-update-body.rich li { margin: 2px 0; }
+    .inc-update-body.rich li::marker { color: var(--blurple); }
+    .inc-update-body.rich strong { color: var(--text); }
+    .inc-update-body.rich a { color: var(--blurple); }
+    .inc-update-body.rich > :last-child { margin-bottom: 4px; }
+    .impact-note { display: block; font-size: 12px; font-weight: 500; margin-top: 3px; line-height: 1.35; }
+    .sim-tag { font-size: 10px; font-weight: 700; color: var(--blurple); border: 1px solid color-mix(in srgb, var(--blurple) 45%, transparent); border-radius: 999px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
   </style>
   <style id="status-redesign">
     /* ── REDESIGN: matches assistbot.xyz (night + paper, blurple accent) ── */
@@ -1298,7 +1308,9 @@ async function checkBroadcast() {
   } catch(e) {}
 }
 
-// Simulate Discord component outages for testing
+// ── DISCORD SIMULATION ──────────────────────────────────────────────────────
+// Admin picks a scenario; it is saved to Supabase (key discord_sim) and every
+// visitor applies it until the admin changes it or clears it.
 const DISCORD_SIM_SCENARIOS = {
   none:                [],
   api_degraded:        [{ name: 'API', status: 'degraded_performance' }],
@@ -1310,118 +1322,59 @@ const DISCORD_SIM_SCENARIOS = {
   media_degraded:      [{ name: 'Media Proxy', status: 'degraded_performance' }],
   media_outage:        [{ name: 'Media Proxy', status: 'major_outage' }],
   push_degraded:       [{ name: 'Push Notifications', status: 'degraded_performance' }],
-  full_outage:         [
-    { name: 'API',            status: 'major_outage' },
-    { name: 'Gateway',        status: 'major_outage' },
-    { name: 'Voice',          status: 'major_outage' },
-    { name: 'Media Proxy',    status: 'major_outage' },
-  ],
-  full_degraded:       [
-    { name: 'API',            status: 'degraded_performance' },
-    { name: 'Gateway',        status: 'degraded_performance' },
-    { name: 'Voice',          status: 'degraded_performance' },
-    { name: 'Media Proxy',    status: 'degraded_performance' },
-  ],
-  music_worst_case:    [
-    { name: 'Gateway', status: 'major_outage' },
-    { name: 'Voice',   status: 'major_outage' },
-  ],
-  commands_only:       [
-    { name: 'API',     status: 'degraded_performance' },
-    { name: 'Gateway', status: 'degraded_performance' },
-  ],
+  music_worst_case:    [{ name: 'Gateway', status: 'major_outage' }, { name: 'Voice', status: 'major_outage' }],
+  commands_only:       [{ name: 'API', status: 'degraded_performance' }, { name: 'Gateway', status: 'degraded_performance' }],
+  full_degraded:       ['API','Gateway','Voice','Media Proxy','Push Notifications'].map(n => ({ name: n, status: 'degraded_performance' })),
+  full_outage:         ['API','Gateway','Voice','Media Proxy','Push Notifications'].map(n => ({ name: n, status: 'major_outage' })),
+};
+const DISCORD_SIM_NAMES = {
+  api_degraded:'API Degraded', api_outage:'API Outage', gateway_degraded:'Gateway Degraded', gateway_outage:'Gateway Outage',
+  voice_degraded:'Voice Degraded', voice_outage:'Voice Outage', media_degraded:'Media Proxy Degraded', media_outage:'Media Proxy Outage',
+  push_degraded:'Push Notifications Degraded', music_worst_case:'Music Worst Case', commands_only:'Commands Degraded',
+  full_degraded:'All Degraded', full_outage:'Full Discord Outage'
 };
 
-let _discordSimActive = false;
+let _discordSim = null;          // active scenario key, or null
+let _discordSimActive = false;   // legacy flag
+
+function applyDiscordSimUI() {
+  document.querySelectorAll('[id^="dsim-"]').forEach(b => b.classList.remove('active'));
+  const btn = document.getElementById('dsim-' + (_discordSim || 'none'));
+  if (btn) btn.classList.add('active');
+  const label = document.getElementById('discord-sim-label');
+  if (!label) return;
+  if (!_discordSim) { label.textContent = 'No simulation active — showing live Discord data'; return; }
+  const affected = Object.values(window._serviceImpacts || {}).filter(i => i.level !== 'minor').length;
+  label.textContent = `Live for everyone: ${DISCORD_SIM_NAMES[_discordSim] || _discordSim} — ${affected} service(s) affected. Stays on until you change it.`;
+}
 
 async function simulateDiscordImpact(scenario) {
-  const label = document.getElementById('discord-sim-label');
-  // Reset button states
-  document.querySelectorAll('[onclick^="simulateDiscordImpact"]').forEach(b => {
-    b.classList.remove('active');
-  });
+  const prev = _discordSim;
+  _discordSim = (scenario && scenario !== 'none' && DISCORD_SIM_SCENARIOS[scenario]) ? scenario : null;
+  _discordSimActive = !!_discordSim;
+  refreshDiscordView();
 
-  if (scenario === 'none') {
-    _discordSimActive = false;
-    window._serviceImpacts = {};
-    window._serviceWarnings = {};
-    if (label) label.textContent = 'No simulation active — showing live Discord data';
-    if (cache) render(cache);
-    // Clear sim from Supabase
-    upsertConfig('discord_sim', JSON.stringify({ scenario: 'none', ts: Date.now() }));
-    notifyVisitors();
-    // Restore real Discord data
-    if (discordComponentsCache) renderDiscord(discordComponentsCache, currentIncidentFeedCache);
-    else {
-      // If no cache, clear warnings from nav too
-      document.getElementById('discord-nav').innerHTML = '<div class="nav-item"><div class="ndot unknown"></div>Loading…</div>';
-    }
+  try {
+    const r = await fetch('/api/config-set', {
+      method: 'POST',
+      headers: adminHeaders(),
+      body: JSON.stringify({ key: 'discord_sim', value: JSON.stringify({ scenario: _discordSim || 'none', ts: Date.now() }) })
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  } catch (e) {
+    _discordSim = prev; _discordSimActive = !!prev;
+    refreshDiscordView();
+    showToast('Could not save the simulation: ' + e.message, 'error');
     return;
   }
-
-  _discordSimActive = true;
-  const simComps = DISCORD_SIM_SCENARIOS[scenario] || [];
-
-  // Build fake impact from simulated components
-  const fakeImpacts = {};
-  simComps.forEach(c => {
-    const impacts = getDiscordImpact(c.name, c.status);
-    if (!impacts) return;
-    for (const [svc, info] of Object.entries(impacts)) {
-      const sevOrder = ['high','medium','low'];
-      if (!fakeImpacts[svc] || sevOrder.indexOf(info.severity) < sevOrder.indexOf(fakeImpacts[svc].severity)) {
-        fakeImpacts[svc] = { ...info, components: [c.name] };
-      }
-    }
-  });
-
-  window._serviceImpacts = fakeImpacts;
-  window._serviceWarnings = Object.fromEntries(
-    Object.entries(fakeImpacts).map(([svc, info]) => [svc, info.components || [info.component]])
-  );
-
-  const names = { api_degraded:'API Degraded', api_outage:'API Outage', gateway_degraded:'Gateway Degraded', gateway_outage:'Gateway Outage', voice_degraded:'Voice Degraded', voice_outage:'Voice Outage', media_degraded:'Media Proxy Degraded', media_outage:'Media Proxy Outage', push_degraded:'Push Notifications Degraded', music_worst_case:'Music Worst Case', commands_only:'Commands Degraded', full_degraded:'All Services Degraded', full_outage:'Full Discord Outage' };
-  if (label) label.textContent = `Simulating: ${names[scenario] || scenario} — ${Object.keys(fakeImpacts).length} service(s) affected`;
-
-  // Mark active button
-  document.querySelectorAll('[id^="dsim-"]').forEach(b => b.classList.remove('active'));
-  const activeSimBtn = document.getElementById('dsim-' + scenario);
-  if (activeSimBtn) activeSimBtn.classList.add('active');
-
-  // Save to Supabase so visitors see it
-  await upsertConfig('discord_sim', JSON.stringify({ scenario, ts: Date.now() }));
-  notifyVisitors();
-  const simNames = { api_degraded:'API Degraded', api_outage:'API Outage', gateway_degraded:'Gateway Degraded', gateway_outage:'Gateway Outage', voice_degraded:'Voice Degraded', voice_outage:'Voice Outage', media_degraded:'Media Proxy Degraded', media_outage:'Media Proxy Outage', push_degraded:'Push Notif. Degraded', music_worst_case:'Music Worst Case', commands_only:'Commands Degraded', full_degraded:'All Degraded', full_outage:'Full Outage' };
-  showSaveBar(`Simulating: ${simNames[scenario] || scenario} — save to force-refresh visitors`);
-
-  // Update Discord Status sidebar and list to reflect simulated component states
-  const allSimComps = simComps;
-  const liveComps = discordComponentsCache || [];
-  // Merge: override live components with simulated ones
-  const mergedComps = liveComps.map(c => {
-    const sim = allSimComps.find(s => c.name.toLowerCase().includes(s.name.toLowerCase()));
-    return sim ? { ...c, status: sim.status } : c;
-  });
-  // If no live cache, build from sim only
-  const displayComps = mergedComps.length ? mergedComps : allSimComps.map(s => ({ name: s.name, status: s.status }));
-
-  const keys = ['API','Gateway','Media Proxy','Voice','Notifications','Push'];
-  const filteredComps = displayComps.filter(c => keys.some(k => c.name.toLowerCase().includes(k.toLowerCase()))).slice(0, 6);
-
-  if (filteredComps.length) {
-    document.getElementById('discord-list').innerHTML = filteredComps.map(c => {
-      const s = c.status;
-      const dotClass = s === 'operational' ? 'up' : s === 'major_outage' ? 'down' : 'paused';
-      const lbl = s === 'operational' ? 'Operational' : s.replace(/_/g,' ').replace(/\w/g, l => l.toUpperCase());
-      return `<div class="mrow"><div class="sdot ${dotClass}"></div><div class="mname">${esc(c.name)}</div><div class="badge ${dotClass}">${lbl}</div></div>`;
-    }).join('');
-    document.getElementById('discord-nav').innerHTML = filteredComps.slice(0, 3).map(c => {
-      const dotClass = c.status === 'operational' ? 'up' : c.status === 'major_outage' ? 'down' : 'paused';
-      return `<div class="nav-item"><div class="ndot ${dotClass}"></div>${esc(c.name)}</div>`;
-    }).join('');
+  await broadcastCommand('refresh');
+  if (_discordSim) {
+    showToast(`Simulating ${DISCORD_SIM_NAMES[_discordSim]} for everyone`, 'info');
+    addLog('update', `Discord simulation → <strong>${esc(DISCORD_SIM_NAMES[_discordSim])}</strong>`);
+  } else {
+    showToast('Simulation cleared — showing live Discord data', 'success');
+    addLog('update', 'Discord simulation cleared');
   }
-
-  if (cache) render(cache);
 }
 
 // ── SAVE BAR ─────────────────────────────────────────────────────────────────
@@ -1521,58 +1474,18 @@ let splashBgColor = localStorage.getItem('assistbot-splash-bg') || 'none'; // me
 // ── SUPABASE CONFIG (force status persistence) ───────────────────────────────
 async function loadDiscordSim() {
   try {
-    const res = await fetch('/api/config-get?key=discord_sim');
+    const res = await fetch('/api/config-get?key=discord_sim', { cache: 'no-store' });
     if (!res.ok) return;
     const { rows } = await res.json();
-    if (!rows || !rows.length) return;
-    const { scenario } = JSON.parse(rows[0].value || '{}');
-    if (!scenario || scenario === 'none') return;
-    // Replay the sim visuals without re-saving to Supabase
-    const simComps = DISCORD_SIM_SCENARIOS[scenario] || [];
-    if (!simComps.length) return;
-    _discordSimActive = true;
-    const fakeImpacts = {};
-    simComps.forEach(c => {
-      const impacts = getDiscordImpact(c.name, c.status);
-      if (!impacts) return;
-      for (const [svc, info] of Object.entries(impacts)) {
-        const sevOrder = ['high','medium','low'];
-        if (!fakeImpacts[svc] || sevOrder.indexOf(info.severity) < sevOrder.indexOf(fakeImpacts[svc].severity)) {
-          fakeImpacts[svc] = { ...info, components: [c.name] };
-        }
-      }
-    });
-    window._serviceImpacts = fakeImpacts;
-    window._serviceWarnings = Object.fromEntries(
-      Object.entries(fakeImpacts).map(([svc, info]) => [svc, info.components || [info.component]])
-    );
-    // Update Discord display
-    const liveComps = discordComponentsCache || [];
-    const mergedComps = liveComps.length ? liveComps.map(c => {
-      const sim = simComps.find(s => c.name.toLowerCase().includes(s.name.toLowerCase()));
-      return sim ? { ...c, status: sim.status } : c;
-    }) : simComps.map(s => ({ name: s.name, status: s.status }));
-    const keys = ['API','Gateway','Media Proxy','Voice','Notifications','Push'];
-    const filtered = mergedComps.filter(c => keys.some(k => c.name.toLowerCase().includes(k.toLowerCase()))).slice(0, 6);
-    if (filtered.length && document.getElementById('discord-list')) {
-      document.getElementById('discord-list').innerHTML = filtered.map(c => {
-        const s = c.status;
-        const dc = s==='operational'?'up':s==='major_outage'?'down':'paused';
-        const lbl = s==='operational'?'Operational':s.replace(/_/g,' ').replace(/\w/g,l=>l.toUpperCase());
-        return `<div class="mrow"><div class="sdot ${dc}"></div><div class="mname">${esc(c.name)}</div><div class="badge ${dc}">${lbl}</div></div>`;
-      }).join('');
-      document.getElementById('discord-nav').innerHTML = filtered.slice(0,5).map(c => {
-        const dc = c.status==='operational'?'up':c.status==='major_outage'?'down':'paused';
-        return `<div class="nav-item"><div class="ndot ${dc}"></div>${esc(c.name)}</div>`;
-      }).join('');
+    let scenario = null;
+    if (rows && rows.length) {
+      try { scenario = JSON.parse(rows[0].value || '{}').scenario || null; } catch (e) {}
     }
-    if (cache) render(cache);
-    const label = document.getElementById('discord-sim-label');
-    const names = {api_degraded:'API Degraded',api_outage:'API Outage',gateway_outage:'Gateway Outage',voice_outage:'Voice Outage',media_degraded:'Media Proxy Degraded'};
-    if (label) label.textContent = `Simulating: ${names[scenario]||scenario} — ${Object.keys(fakeImpacts).length} service(s) affected`;
-    document.querySelectorAll('[id^="dsim-"]').forEach(b => b.classList.remove('active'));
-    const savedBtn = document.getElementById('dsim-' + scenario);
-    if (savedBtn) savedBtn.classList.add('active');
+    if (scenario === 'none' || !DISCORD_SIM_SCENARIOS[scenario]) scenario = null;
+    if (scenario === _discordSim && window._serviceImpacts) { applyDiscordSimUI(); return; }
+    _discordSim = scenario;
+    _discordSimActive = !!scenario;
+    refreshDiscordView();
   } catch(e) {}
 }
 
@@ -2004,9 +1917,16 @@ const dateStr = d => new Date(d).toLocaleDateString('en-US',{month:'short',day:'
 const timeStr = d => new Date(d).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false,timeZoneName:'short'});
 
 // bars(monitor, forcedOverride) — uses response_times for accurate per-check bars
-function bars(monitor, forcedOverride) {
+function bars(monitor, forcedOverride, discordLevel) {
   const count = 24;
   const status = monitor.status;
+  // Discord impact: real history, with the newest checks tinted to the impact
+  if (!forcedOverride && (discordLevel === 'outage' || discordLevel === 'degraded')) {
+    const base = bars({ ...monitor, status: 2 }, null, null);
+    const cls = discordLevel === 'outage' ? 'down' : 'warn';
+    let i = 0; const parts = base.match(/<div class="bar[^"]*"><\/div>/g) || [];
+    return `<div class="bars">${parts.map(p => (i++ >= parts.length - 4) ? `<div class="bar ${cls}"></div>` : p).join('')}</div>`;
+  }
 
   // Forced overrides
   if (forcedOverride === 'out') {
@@ -2075,114 +1995,113 @@ async function fetchDiscordStatus() {
 }
 
 // ── DISCORD IMPACT ENGINE ───────────────────────────────────────────────────
-// Maps each Discord component to which AssistBot services it affects and how
-const DISCORD_IMPACT_MAP = [
-  {
-    keywords: ['api'],
-    affects: {
-      'Assistbot':    { severity: 'high',   reason: 'Commands & interactions require Discord API' },
-      'Assistmusic':  { severity: 'high',   reason: 'Music commands require Discord API' },
-      'Dashboard':    { severity: 'medium', reason: 'Dashboard data depends on Discord API' },
-      'AssistServer': { severity: 'medium', reason: 'Server management requires Discord API' },
-    }
-  },
-  {
-    keywords: ['gateway'],
-    affects: {
-      'Assistbot':   { severity: 'high', reason: 'Bot connection requires Discord Gateway' },
-      'Assistmusic': { severity: 'high', reason: 'Music bot requires Discord Gateway' },
-    }
-  },
-  {
-    keywords: ['voice'],
-    affects: {
-      'Assistmusic': { severity: 'high', reason: 'Voice/music playback requires Discord Voice servers' },
-    }
-  },
-  {
-    keywords: ['media proxy', 'media'],
-    affects: {
-      'Assistbot':   { severity: 'low',  reason: 'Embeds & media may be affected' },
-      'Dashboard':   { severity: 'low',  reason: 'Media previews may be affected' },
-    }
-  },
-  {
-    keywords: ['push notifications', 'notifications', 'push'],
-    affects: {
-      'Assistbot': { severity: 'low', reason: 'Notifications may be delayed' },
-    }
-  },
+// Works the same for live Discord data and for simulations. For each Discord
+// component that isn't operational it works out what that means for each
+// AssistBot service: 'outage', 'degraded' or 'minor'.
+// Impact per Discord level: [degraded / maintenance, partial outage, major outage]
+const DISCORD_IMPACT_RULES = [
+  { match: /\bapi\b/i, affects: {
+      'Assistbot':   { levels: ['degraded','outage','outage'],  reason: 'Slash commands and buttons go through the Discord API' },
+      'Assistmusic': { levels: ['degraded','outage','outage'],  reason: 'Music commands go through the Discord API' },
+      'Dashboard':   { levels: ['minor','degraded','degraded'], reason: 'Login and server data come from the Discord API' },
+  }},
+  { match: /gateway/i, affects: {
+      'Assistbot':   { levels: ['degraded','outage','outage'], reason: 'The bot stays online through the Discord Gateway' },
+      'Assistmusic': { levels: ['degraded','outage','outage'], reason: 'The music bot stays online through the Discord Gateway' },
+  }},
+  { match: /voice/i, affects: {
+      'Assistmusic': { levels: ['degraded','outage','outage'], reason: 'Music plays through Discord voice servers' },
+  }},
+  { match: /media proxy/i, affects: {
+      'Assistbot':   { levels: ['minor','minor','degraded'], reason: 'Images and embeds may not load' },
+      'Dashboard':   { levels: ['minor','minor','minor'],    reason: 'Avatars and server icons may not load' },
+  }},
+  { match: /push notification/i, affects: {
+      'Assistbot':   { levels: ['minor','minor','minor'], reason: 'Notifications may arrive late' },
+  }},
 ];
+const DISCORD_COMPONENT_KEYS = [/\bapi\b/i, /gateway/i, /media proxy/i, /voice/i, /push notification/i];
+const IMPACT_RANK = { minor: 1, degraded: 2, outage: 3 };
 
-// severity → what badge/dot to show
-const DISCORD_SEVERITY = {
-  high:   { dot: 'paused', badge: 'paused',  label: 'Discord Impact',   color: 'var(--yellow)' },
-  medium: { dot: 'paused', badge: 'paused',  label: 'Possible Impact',  color: 'var(--yellow)' },
-  low:    { dot: 'up',     badge: 'up',      label: 'Minor Impact',     color: 'var(--faint)'  },
-};
+function discordLevelIndex(status) {
+  if (!status || status === 'operational') return -1;
+  if (status === 'major_outage') return 2;
+  if (status === 'partial_outage') return 1;
+  return 0; // degraded_performance, under_maintenance, anything else
+}
 
-// Returns impact info for a service given a discord component name and its status
-function getDiscordImpact(compName, compStatus) {
-  const n = compName.toLowerCase();
-  const isOutage  = compStatus === 'major_outage';
-  const isDegraded = compStatus !== 'operational';
-  if (!isDegraded) return null;
+// Live components with the active simulation laid on top
+function effectiveDiscordComponents() {
+  const live = (discordComponentsCache || []).filter(c => !c.group_id && DISCORD_COMPONENT_KEYS.some(k => k.test(c.name)));
+  const sim = _discordSim ? (DISCORD_SIM_SCENARIOS[_discordSim] || []) : [];
+  const merged = live.map(c => {
+    const o = sim.find(s => c.name.toLowerCase().includes(s.name.toLowerCase()));
+    return o ? { ...c, status: o.status, _sim: true } : c;
+  });
+  sim.forEach(s => {
+    if (!merged.some(c => c.name.toLowerCase().includes(s.name.toLowerCase()))) merged.push({ name: s.name, status: s.status, _sim: true });
+  });
+  return merged.slice(0, 6);
+}
 
-  const results = {};
-  for (const rule of DISCORD_IMPACT_MAP) {
-    if (rule.keywords.some(k => n.includes(k))) {
+function computeServiceImpacts(comps) {
+  const out = {};
+  comps.forEach(c => {
+    const li = discordLevelIndex(c.status);
+    if (li < 0) return;
+    DISCORD_IMPACT_RULES.forEach(rule => {
+      if (!rule.match.test(c.name)) return;
       for (const [svc, info] of Object.entries(rule.affects)) {
-        // Major outage bumps severity one level
-        const effectiveSev = isOutage && info.severity === 'medium' ? 'high'
-          : isOutage && info.severity === 'low' ? 'medium' : info.severity;
-        if (!results[svc] || ['high','medium','low'].indexOf(effectiveSev) < ['high','medium','low'].indexOf(results[svc].severity)) {
-          results[svc] = { severity: effectiveSev, reason: info.reason, component: compName, compStatus };
-        }
+        const level = info.levels[li];
+        const cur = out[svc] || (out[svc] = { level, reasons: [], components: [], compStatus: c.status });
+        if (IMPACT_RANK[level] > IMPACT_RANK[cur.level]) { cur.level = level; cur.compStatus = c.status; }
+        if (!cur.components.includes(c.name)) cur.components.push(c.name);
+        if (!cur.reasons.includes(info.reason)) cur.reasons.push(info.reason);
       }
-    }
+    });
+  });
+  for (const v of Object.values(out)) { v.reason = v.reasons[0]; v.component = v.components[0]; }
+  return out;
+}
+
+function discordStatusLabel(s) {
+  return s === 'operational' ? 'Operational' : (s || 'unknown').replace(/_/g,' ').replace(/\b\w/g, l => l.toUpperCase());
+}
+
+// Single place that draws the Discord card + nav and feeds impacts into render()
+function refreshDiscordView() {
+  const comps = effectiveDiscordComponents();
+  window._serviceImpacts = computeServiceImpacts(comps);
+  window._serviceWarnings = Object.fromEntries(Object.entries(window._serviceImpacts).map(([k, v]) => [k, v.components]));
+
+  const list = document.getElementById('discord-list');
+  const nav = document.getElementById('discord-nav');
+  if (comps.length && list) {
+    list.innerHTML = comps.map(c => {
+      const dc = c.status === 'operational' ? 'up' : c.status === 'major_outage' || c.status === 'partial_outage' ? 'down' : 'paused';
+      const simTag = c._sim && isAdmin ? ' <span class="sim-tag">sim</span>' : '';
+      return `<div class="mrow"><div class="sdot ${dc}"></div><div class="mname">${esc(c.name)}${simTag}</div><div class="badge ${dc}">${discordStatusLabel(c.status)}</div></div>`;
+    }).join('');
   }
-  return results;
+  if (comps.length && nav) {
+    nav.innerHTML = comps.slice(0, 5).map(c => {
+      const dc = c.status === 'operational' ? 'up' : c.status === 'major_outage' || c.status === 'partial_outage' ? 'down' : 'paused';
+      return `<div class="nav-item"><div class="ndot ${dc}"></div>${esc(c.name)}</div>`;
+    }).join('');
+  }
+  applyDiscordSimUI();
+  if (cache) render(cache);
+}
+
+// Legacy helper kept for anything else that calls it
+function getDiscordImpact(compName, compStatus) {
+  const r = computeServiceImpacts([{ name: compName, status: compStatus }]);
+  return Object.keys(r).length ? r : null;
 }
 
 function renderDiscord(components, incidents) {
-  if (!components || !components.length) return;
-  const keys = ['API','Gateway','Media Proxy','Voice','Notifications','Push'];
-  const comps = components.filter(c => keys.some(k => c.name.toLowerCase().includes(k.toLowerCase()))).slice(0, 6);
-
-  // Build merged impact map: serviceName → worst impact across all affected components
-  const serviceImpacts = {};
-  comps.forEach(c => {
-    const impacts = getDiscordImpact(c.name, c.status);
-    if (!impacts) return;
-    for (const [svc, info] of Object.entries(impacts)) {
-      const sevOrder = ['high','medium','low'];
-      if (!serviceImpacts[svc] || sevOrder.indexOf(info.severity) < sevOrder.indexOf(serviceImpacts[svc].severity)) {
-        serviceImpacts[svc] = { ...info, components: [...(serviceImpacts[svc]?.components || []), c.name] };
-      }
-    }
-  });
-
-  // Render Discord component rows
-  document.getElementById('discord-list').innerHTML = comps.map(c => {
-    const s = c.status;
-    const dotClass = s === 'operational' ? 'up' : s === 'major_outage' ? 'down' : 'paused';
-    const label = s === 'operational' ? 'Operational' : s.replace(/_/g,' ').replace(/\w/g, l => l.toUpperCase());
-    return `<div class="mrow"><div class="sdot ${dotClass}"></div><div class="mname">${esc(c.name)}</div><div class="badge ${dotClass}">${label}</div></div>`;
-  }).join('');
-
-  document.getElementById('discord-nav').innerHTML = comps.slice(0, 5).map(c => {
-    const dotClass = c.status === 'operational' ? 'up' : c.status === 'major_outage' ? 'down' : 'paused';
-    return `<div class="nav-item"><div class="ndot ${dotClass}"></div>${esc(c.name)}</div>`;
-  }).join('');
-
-  // Store globally so render() can apply impact badges
-  window._serviceImpacts = serviceImpacts;
-  // Legacy compatibility
-  window._serviceWarnings = Object.fromEntries(
-    Object.entries(serviceImpacts).map(([svc, info]) => [svc, info.components || [info.component]])
-  );
-
-  if (cache) render(cache);
+  if (components && components.length) discordComponentsCache = components;
+  refreshDiscordView();
   renderIncidents(incidents);
 }
 
@@ -2199,6 +2118,28 @@ function statusDotClass(status) {
 
 // Track which incident is expanded for editing
 let expandedIncidentId = null;
+
+// AssistBot's own updates: keep line breaks, turn "* item" / "- item" lines into
+// bullet lists, **bold**, and links. Discord's official updates stay as Discord writes them.
+function formatUpdateBody(text) {
+  const inline = t => esc(t)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(https?:\/\/[^\s<]+[^\s<.,)!?])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  const blocks = String(text || '').replace(/\r\n/g, '\n').trim().split(/\n\s*\n/);
+  return blocks.map(block => {
+    const lines = block.split('\n');
+    let html = '', list = [], para = [];
+    const flushPara = () => { if (para.length) { html += `<p>${para.map(inline).join('<br>')}</p>`; para = []; } };
+    const flushList = () => { if (list.length) { html += `<ul>${list.map(l => `<li>${inline(l)}</li>`).join('')}</ul>`; list = []; } };
+    lines.forEach(line => {
+      const m = line.match(/^\s*(?:[*\-•]|\d+[.)])\s+(.*)$/);
+      if (m) { flushPara(); list.push(m[1]); }
+      else if (line.trim()) { flushList(); para.push(line.trim()); }
+    });
+    flushPara(); flushList();
+    return html;
+  }).join('');
+}
 
 function renderIncidents(incidents) {
   const el = document.getElementById('incident-list');
@@ -2294,7 +2235,9 @@ function renderIncidents(incidents) {
             </div>
             <div class="inc-update-content">
               <span class="inc-status-label ${uDotClass}">${esc(u.status || 'info')}</span>
-              <span class="inc-update-body">— ${esc(u.body)}</span>
+              ${item._isCustom
+                ? `<div class="inc-update-body rich">${formatUpdateBody(u.body)}</div>`
+                : `<span class="inc-update-body">— ${esc(u.body)}</span>`}
               ${u.time ? `<span class="inc-update-time">${esc(u.time)}</span>` : ''}
             </div>
           </div>`;
@@ -2707,58 +2650,60 @@ async function fetchStatus(force = false) {
 
 function render(monitors) {
   if (!monitors || !monitors.length) return;
+  const impacts = window._serviceImpacts || {};
 
-  // Apply forceStatus overrides
+  // Forced status wins; otherwise a Discord impact can make an "up" service degraded or down
   const effective = monitors.map(m => {
     const override = forceStatus[m.friendly_name];
-    if (!override || override === 'auto') return m;
-    const fakeStatus = override === 'op' ? 2 : override === 'deg' ? 8 : 9;
-    return { ...m, status: fakeStatus, _forced: override };
+    if (override && override !== 'auto') {
+      const fakeStatus = override === 'op' ? 2 : override === 'deg' ? 8 : 9;
+      return { ...m, status: fakeStatus, _forced: override };
+    }
+    const imp = impacts[m.friendly_name];
+    if (imp && (m.status === 2 || m.status === 8)) {
+      if (imp.level === 'outage') return { ...m, status: 9, _discord: imp };
+      if (imp.level === 'degraded' && m.status === 2) return { ...m, status: 8, _discord: imp };
+      return { ...m, _discord: imp };
+    }
+    return m;
   });
 
+  const visible = effective.filter(m => !hiddenServices[m.friendly_name] || isAdmin);
   const allUp  = effective.every(m => m.status === 2);
   const anyDown = effective.some(m => m.status === 9);
   const state  = allUp ? 'operational' : anyDown ? 'outage' : 'degraded';
+  const notUp = effective.filter(m => m.status !== 2);
+  const discordOnly = notUp.length && notUp.every(m => m._discord);
 
   document.getElementById('banner').className = 'banner ' + state;
-  document.getElementById('banner-label').textContent = allUp ? 'All Systems Operational' : anyDown ? 'Service Outage Detected' : 'Degraded Processing Performance';
+  document.getElementById('banner-label').textContent = allUp ? 'All Systems Operational'
+    : discordOnly ? (anyDown ? 'Discord outage is affecting AssistBot' : 'Discord issues are slowing AssistBot down')
+    : anyDown ? 'Service Outage Detected' : 'Degraded Processing Performance';
   document.getElementById('banner-icon').textContent  = allUp ? '✅' : anyDown ? '🔴' : '⚠️';
-  document.getElementById('tb-sub').textContent = allUp ? 'All Networks Operational' : 'System anomalies flagged';
-  updatePingDisplay();  // sync ping + live indicator with current effective status
+  document.getElementById('tb-sub').textContent = allUp ? 'All Networks Operational' : discordOnly ? 'Caused by a Discord problem' : 'System anomalies flagged';
+  updatePingDisplay();
 
-  document.getElementById('monitor-list').innerHTML = effective.filter(m => !hiddenServices[m.friendly_name] || isAdmin).map(m => {
-    const s  = sc(m.status);
-    // Use _uptime (all_time) if available, else fall back
-    const uptime = m._uptime !== undefined ? m._uptime : parseFloat(m.all_time_uptime_ratio || m.custom_uptime_ratio || 100);
-    const upStr = uptime.toFixed(2);
-
-    // For forced overrides: outage = all red, degraded = 50% yellow, operational = real uptime
-    // For paused monitors (status 0): show 50% yellow bars regardless of uptime ratio
-    const isPaused = m.status === 0 || s === 'paused';
-    const displayRatio = m._forced === 'out' ? 0 : m._forced === 'deg' ? 100 : isPaused ? 50 : uptime;
-
-    const impacts  = window._serviceImpacts || {};
-    const impact   = impacts[m.friendly_name];
-    const discordAffected = impact && !m._forced && m.status === 2;
-    const sevInfo  = discordAffected ? (DISCORD_SEVERITY[impact.severity] || DISCORD_SEVERITY.low) : null;
-
-    const warnText = discordAffected
-      ? `<span style="font-size:11px;font-weight:400;color:${sevInfo.color};display:block;margin-top:2px;">⚠ Discord ${esc((impact.components || [impact.component]).join(' & '))} ${impact.compStatus === 'major_outage' ? 'outage' : 'issues'} — ${esc(impact.reason)}</span>`
-      : '';
-
-    const dotClass   = discordAffected ? sevInfo.dot   : s;
-    const badgeClass = discordAffected ? sevInfo.badge  : s;
-    const badgeText  = discordAffected ? sevInfo.label  : sl(m.status);
-
+  document.getElementById('monitor-list').innerHTML = visible.map(m => {
+    const imp = m._discord;
+    const level = imp ? imp.level : null;
+    const s = sc(m.status);
+    let note = '';
+    if (imp) {
+      const color = level === 'outage' ? 'var(--red)' : level === 'degraded' ? 'var(--yellow)' : 'var(--faint)';
+      const what = imp.compStatus === 'major_outage' ? 'outage' : imp.compStatus === 'partial_outage' ? 'partial outage' : 'issues';
+      note = `<span class="impact-note" style="color:${color}">Discord ${esc(imp.components.join(' & '))} ${what} — ${esc(imp.reasons.join('; '))}</span>`;
+    }
+    const forcedTag = m._forced && isAdmin ? ' <span class="sim-tag">forced</span>' : '';
+    const badgeText = level === 'outage' ? 'Down (Discord)' : level === 'degraded' ? 'Degraded (Discord)' : sl(m.status);
     return `<div class="mrow">
-      <div class="sdot ${dotClass}"></div>
-      <div class="mname">${esc(m.friendly_name)}${warnText}</div>
-      ${bars(m, m._forced)}
-      <div class="badge ${badgeClass}">${badgeText}</div>
+      <div class="sdot ${s}"></div>
+      <div class="mname">${esc(m.friendly_name)}${forcedTag}${note}</div>
+      ${bars(m, m._forced, level)}
+      <div class="badge ${s}">${badgeText}</div>
     </div>`;
   }).join('');
 
-  document.getElementById('nav-items').innerHTML = effective.filter(m => !hiddenServices[m.friendly_name] || isAdmin).map(m => {
+  document.getElementById('nav-items').innerHTML = visible.map(m => {
     const s = sc(m.status);
     return `<div class="nav-item ${s==='up'?'active':''}"><div class="ndot ${s}"></div>${esc(m.friendly_name)}</div>`;
   }).join('');
@@ -2836,45 +2781,7 @@ async function setForceStatus(name, value, btn) {
   updatePingDisplay();
 
   // Update the bot services display
-  if (cache) {
-    const effective = cache.map(m => {
-      const override = forceStatus[m.friendly_name];
-      if (!override || override === 'auto') return m;
-      const fakeStatus = override === 'op' ? 2 : override === 'deg' ? 8 : 9;
-      return { ...m, status: fakeStatus, _forced: override };
-    });
-    const allUp  = effective.every(m => m.status === 2);
-    const anyDown = effective.some(m => m.status === 9);
-    const state  = allUp ? 'operational' : anyDown ? 'outage' : 'degraded';
-    document.getElementById('banner').className = 'banner ' + state;
-    document.getElementById('banner-label').textContent = allUp ? 'All Systems Operational' : anyDown ? 'Service Outage Detected' : 'Degraded Processing Performance';
-    document.getElementById('banner-icon').textContent  = allUp ? '✅' : anyDown ? '🔴' : '⚠️';
-    document.getElementById('tb-sub').textContent = allUp ? 'All Networks Operational' : 'System anomalies flagged';
-    document.getElementById('monitor-list').innerHTML = effective.filter(m => !hiddenServices[m.friendly_name] || isAdmin).map(m => {
-      const s  = sc(m.status);
-      const uptime = m._uptime !== undefined ? m._uptime : parseFloat(m.all_time_uptime_ratio || m.custom_uptime_ratio || 100);
-      const upStr = uptime.toFixed(2);
-      const displayRatio = m._forced === 'out' ? 0 : m._forced === 'deg' ? 100 : uptime;
-      const forcedBadge = m._forced
-        ? `<span style="font-size:10px;font-weight:700;color:var(--faint);margin-left:6px;text-transform:uppercase;opacity:0.7;">(forced)</span>`
-        : '';
-      const warnings = window._serviceWarnings || {};
-      const warnText = warnings[m.friendly_name] && !m._forced
-        ? `<span style="font-size:11px;font-weight:400;color:var(--yellow);display:block;margin-top:2px;">⚠ Discord ${esc(warnings[m.friendly_name].join(' & '))} issues — may affect this service</span>`
-        : '';
-      return `<div class="mrow">
-        <div class="sdot ${s}"></div>
-        <div class="mname">${esc(m.friendly_name)}${forcedBadge}${warnText}</div>
-        ${bars(m, m._forced)}
-        <div class="badge ${s}">${sl(m.status)}</div>
-      </div>`;
-    }).join('');
-    document.getElementById('nav-items').innerHTML = effective.map(m => {
-      const s = sc(m.status);
-      return `<div class="nav-item ${s==='up'?'active':''}"><div class="ndot ${s}"></div>${esc(m.friendly_name)}</div>`;
-    }).join('');
-    updatePingDisplay(); // sync ping + live indicator
-  }
+  if (cache) render(cache);
 
   await saveForceStatus(name, value);
   notifyVisitors();
@@ -2995,7 +2902,8 @@ async function init() {
   checkBroadcast();
   setInterval(checkBroadcast, 3000);
 
-  setInterval(fetchDiscordStatus, 300000);
+  setInterval(fetchDiscordStatus, 120000);
+  setInterval(loadDiscordSim, 15000); // everyone picks up simulation changes, no refresh needed
   setInterval(async () => {
     if (isAdmin) return;
     await loadUpdates();
