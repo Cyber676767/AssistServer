@@ -561,7 +561,8 @@
     .inc-update-body.rich strong { color: var(--text); }
     .inc-update-body.rich a { color: var(--blurple); }
     .inc-update-body.rich > :last-child { margin-bottom: 4px; }
-    #updatelog-card { gap: 10px; }
+    .inc-origin-badge.updatelog { color: var(--green); background: var(--gdim); border: 1px solid color-mix(in srgb, var(--green) 40%, transparent); }
+    .inc-status-label.info { color: var(--blurple); }
     .ul-head { display: flex; align-items: center; gap: 10px; }
     .ul-version { font-size: 12px; font-weight: 650; color: var(--blurple); border: 1px solid color-mix(in srgb, var(--blurple) 40%, transparent); border-radius: 999px; padding: 2px 9px; }
     .ul-version:empty { display: none; }
@@ -994,16 +995,6 @@
             <div class="sk-row"><div class="sk" style="width:180px;height:12px"></div></div>
           </div>
         </div>
-      </div>
-
-      <div class="card full-width" id="updatelog-card">
-        <div class="ul-head">
-          <div class="sec-title">AssistBot Update Log</div>
-          <span class="ul-version" id="ul-version"></span>
-        </div>
-        <div class="ul-sub">The same updates you see with <code>/assistupdates</code> in Discord.</div>
-        <div id="ul-list"><div class="sk-row"><div class="sk" style="width:220px;height:12px"></div></div></div>
-        <button class="ul-more" id="ul-more" type="button" hidden onclick="toggleUpdateLog()">Show all updates</button>
       </div>
 
       <div class="card full-width" id="activity-log-card">
@@ -2247,6 +2238,8 @@ function renderIncidents(incidents) {
     });
   });
 
+  allItems.push(...updateLogItems());
+
   if (!allItems.length) {
     el.innerHTML = `<div class="no-incidents">No active incidents currently logged.</div>`;
     return;
@@ -2268,8 +2261,8 @@ function renderIncidents(incidents) {
     items.forEach(item => {
       // Top dot = color of most recent update (updates are sorted newest-first)
       const topStatus = item.updates.length ? statusDotClass(item.updates[0].status) : 'info';
-      const originClass = item._isCustom ? 'assistbot' : 'discord';
-      const originLabel = item._isCustom ? 'Assistbot' : 'Discord Official';
+      const originClass = item._isUpdateLog ? 'updatelog' : item._isCustom ? 'assistbot' : 'discord';
+      const originLabel = item._isUpdateLog ? ('Update Log' + (_updateLogVersion ? ' · ' + _updateLogVersion : '')) : item._isCustom ? 'Assistbot' : 'Discord Official';
       const isExpanded = expandedIncidentId === String(item.id);
 
       const adminBtns = (isAdmin && item._isCustom) ? `
@@ -2289,7 +2282,7 @@ function renderIncidents(incidents) {
             </div>
             <div class="inc-update-content">
               <span class="inc-status-label ${uDotClass}">${esc(u.status || 'info')}</span>
-              ${item._isCustom
+              ${(item._isCustom || item._isUpdateLog)
                 ? `<div class="inc-update-body rich">${formatUpdateBody(u.body)}</div>`
                 : `<span class="inc-update-body">— ${esc(u.body)}</span>`}
               ${u.time ? `<span class="inc-update-time">${esc(u.time)}</span>` : ''}
@@ -2900,31 +2893,45 @@ function resetCountdown() {
   }, 1000);
 }
 
-// ── /assistupdates LOG (same entries the bot shows) ─────────────────────────
+// ── /assistupdates LOG → shown inside Incidents & Updates ───────────────────
 const UPDATE_LOG_URL = 'https://assistbot.xyz/api/public/assist-updates';
-let _updateLog = [], _updateLogExpanded = false;
+let _updateLog = [], _updateLogVersion = '';
+const _MONTHS = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,sept:8,oct:9,nov:10,dec:11};
 
-function renderUpdateLog() {
-  const list = document.getElementById('ul-list');
-  const more = document.getElementById('ul-more');
-  if (!list) return;
-  if (!_updateLog.length) {
-    list.innerHTML = '<div class="no-incidents">No updates posted yet.</div>';
-    if (more) more.hidden = true;
-    return;
+// "Mon, Dec 14" / "Wed, Dec 9 - Fri, Dec 11" / "Saturday, 2 May" → Date (last day named)
+function parseUpdateDate(label) {
+  const text = String(label || '');
+  let found = null, m;
+  const md = /\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/g;   // Dec 14
+  while ((m = md.exec(text))) { const mo = _MONTHS[m[1].slice(0,4).toLowerCase()] ?? _MONTHS[m[1].slice(0,3).toLowerCase()]; if (mo !== undefined) found = {mo, d: +m[2], y: m[3] && +m[3]}; }
+  if (!found) {
+    const dm = /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})(?:,?\s+(\d{4}))?/g;            // 2 May
+    while ((m = dm.exec(text))) { const mo = _MONTHS[m[2].slice(0,3).toLowerCase()]; if (mo !== undefined) found = {mo, d: +m[1], y: m[3] && +m[3]}; }
   }
-  const shown = _updateLogExpanded ? _updateLog : _updateLog.slice(0, 3);
-  list.innerHTML = shown.map(u => `<div class="ul-item">
-      <div class="ul-date">${esc(u.date || 'Update')}</div>
-      <div class="inc-update-body rich">${formatUpdateBody(u.body)}</div>
-    </div>`).join('');
-  if (more) {
-    more.hidden = _updateLog.length <= 3;
-    more.textContent = _updateLogExpanded ? 'Show fewer' : `Show all ${_updateLog.length} updates`;
-  }
+  if (!found) return null;
+  const now = new Date();
+  let date = new Date(found.y || now.getFullYear(), found.mo, found.d, 12);
+  if (!found.y && date - now > 2 * 864e5) date = new Date(now.getFullYear() - 1, found.mo, found.d, 12);
+  return date;
 }
 
-function toggleUpdateLog() { _updateLogExpanded = !_updateLogExpanded; renderUpdateLog(); }
+// Turn the update log into Incidents & Updates items
+function updateLogItems() {
+  return _updateLog.map((u, i) => {
+    let body = String(u.body || '').trim();
+    let title = 'AssistBot Update';
+    const first = body.split('\n')[0].trim();
+    const bold = first.match(/^\*\*(.+?)\*\*$/) || first.match(/^#+\s*(.+)$/);
+    if (bold) { title = bold[1].trim(); body = body.split('\n').slice(1).join('\n').trim(); }
+    return {
+      _isUpdateLog: true,
+      id: 'log-' + (u.id || i),
+      dateObj: parseUpdateDate(u.date) || new Date(0),
+      title,
+      updates: [{ status: 'update', body, time: u.date || '' }],
+    };
+  });
+}
 
 async function loadUpdateLog() {
   try {
@@ -2932,19 +2939,18 @@ async function loadUpdateLog() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     _updateLog = Array.isArray(data.entries) ? data.entries : [];
-    const v = document.getElementById('ul-version');
-    if (v) v.textContent = data.version ? (/^\d/.test(data.version) ? 'v' + data.version : data.version) : '';
+    _updateLogVersion = data.version || '';
     try { localStorage.setItem('assistbot-update-log', JSON.stringify(data)); } catch (e) {}
   } catch (e) {
     // Bot offline: keep showing the last copy this browser saw
     if (!_updateLog.length) {
       try {
         const saved = JSON.parse(localStorage.getItem('assistbot-update-log') || 'null');
-        if (saved && Array.isArray(saved.entries)) _updateLog = saved.entries;
+        if (saved && Array.isArray(saved.entries)) { _updateLog = saved.entries; _updateLogVersion = saved.version || ''; }
       } catch (err) {}
     }
   }
-  renderUpdateLog();
+  renderIncidents(currentIncidentFeedCache);
 }
 
 // ── INIT ──────────────────────────────────────────────────────────────────────
