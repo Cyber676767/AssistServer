@@ -4,7 +4,11 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>AssistBot Status</title>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <meta name="description" content="Live status for AssistBot, its music player and the assistbot.xyz dashboard."/>
+  <meta name="theme-color" content="#0c0e12"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     /* ── THEME VARIABLES ── */
     :root[data-theme="dark"] {
@@ -550,11 +554,178 @@
 
     @media(max-width:900px){ .sidebar { display:none } .grid2 { grid-template-columns: 1fr; } .full-width { grid-column: span 1; } .bars { display:none; } }
   </style>
+  <style id="status-redesign">
+    /* ── REDESIGN: matches assistbot.xyz (night + paper, blurple accent) ── */
+    :root[data-theme="dark"] {
+      --bg: #0c0e12; --sidebar: #101217; --main-bg: #0c0e12;
+      --card: #14161c; --card-inner: #1a1d24; --border: rgba(255,255,255,.08);
+      --text: #f3f4f6; --muted: #a9adb8; --faint: #7d8290;
+      --green: #2fbf71; --gdim: rgba(47,191,113,.12);
+      --yellow: #e8a92b; --ydim: rgba(232,169,43,.12);
+      --red: #ef5a5f; --rdim: rgba(239,90,95,.12);
+      --blurple: #6b77f5; --panel-bg: #101217;
+      --scrollbar-thumb: #2a2e37; --scrollbar-track: transparent;
+      --timeline-line: rgba(255,255,255,.1);
+      --input-bg: #0f1116; --input-border: rgba(255,255,255,.1);
+      --modal-bg: #14161c; --footer-bg: #0c0e12; --sb-footer-hover: #161920;
+      --topbar-border: rgba(255,255,255,.07);
+      --bar-empty: rgba(255,255,255,.07);
+      --glow: 0 0 0 1px rgba(255,255,255,.04), 0 18px 40px -24px rgba(0,0,0,.8);
+    }
+    :root[data-theme="light"] {
+      --bg: #f3f4fa; --sidebar: #ffffff; --main-bg: #f3f4fa;
+      --card: #ffffff; --card-inner: #f6f7fc; --border: #e3e5ef;
+      --text: #15172e; --muted: #4b5070; --faint: #7b809e;
+      --green: #17915a; --gdim: rgba(23,145,90,.1);
+      --yellow: #b8730a; --ydim: rgba(184,115,10,.1);
+      --red: #d63c41; --rdim: rgba(214,60,65,.09);
+      --blurple: #5865f2; --panel-bg: #ffffff;
+      --scrollbar-thumb: #cfd2e0; --scrollbar-track: transparent;
+      --timeline-line: #dfe1ee;
+      --input-bg: #f6f7fc; --input-border: #dfe1ee;
+      --modal-bg: #ffffff; --footer-bg: #f3f4fa; --sb-footer-hover: #f3f4fa;
+      --topbar-border: #e3e5ef;
+      --bar-empty: #e6e8f1;
+      --glow: 0 1px 2px rgba(21,23,46,.04), 0 12px 32px -20px rgba(21,23,46,.25);
+    }
+    body { font-family: "Bricolage Grotesque", "Noto Sans", ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    :focus-visible { outline: 3px solid var(--blurple); outline-offset: 2px; border-radius: 8px; }
+
+    /* sidebar */
+    .sidebar { width: 264px; min-width: 264px; border-right: 1px solid var(--topbar-border); }
+    .sb-brand { display: flex; align-items: center; gap: 12px; padding: 22px 22px 8px; text-decoration: none; color: var(--text); }
+    .sb-brand-mark { width: 38px; height: 38px; border-radius: 11px; background: var(--blurple); color: #fff; display: grid; place-items: center; box-shadow: 0 8px 20px -8px rgba(88,101,242,.7); flex: none; }
+    .sb-brand-mark svg { width: 22px; height: 22px; }
+    .sb-brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+    .sb-brand-text strong { font-size: 17px; font-weight: 750; letter-spacing: -.01em; }
+    .sb-brand-text span { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+    .sb-content { padding: 18px 14px 12px; gap: 22px; }
+    .sb-label { font-size: 11.5px; letter-spacing: .02em; text-transform: none; font-weight: 650; color: var(--faint); padding: 0 10px 4px; }
+    .nav-item { padding: 9px 10px; border-radius: 10px; font-size: 14px; gap: 10px; cursor: default; }
+    .nav-item.active { background: transparent; color: var(--text); font-weight: 600; }
+    .nav-item:hover { background: var(--card-inner); }
+    .ndot { width: 9px; height: 9px; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent); }
+    .ndot.up { background: var(--green); box-shadow: 0 0 0 3px var(--gdim); }
+    .ndot.down { background: var(--red); box-shadow: 0 0 0 3px var(--rdim); }
+    .ndot.paused { background: var(--yellow); box-shadow: 0 0 0 3px var(--ydim); }
+
+    .invite-box { padding: 0 14px 6px; display: flex; flex-direction: column; gap: 6px; }
+    .side-link { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: var(--text); font-size: 14px; font-weight: 550; border: 1px solid var(--border); background: var(--card); transition: border-color .15s, background .15s; }
+    .side-link span { flex: 1; }
+    .side-link svg { color: var(--muted); flex: none; }
+    .side-link .ext { opacity: .55; }
+    .side-link:hover { border-color: color-mix(in srgb, var(--blurple) 55%, transparent); background: var(--card-inner); }
+    .side-link:hover .ext { opacity: 1; color: var(--blurple); }
+    .invite-btn { border-radius: 10px; padding: 12px; font-size: 14px; font-weight: 650; background: var(--blurple); box-shadow: 0 10px 24px -12px rgba(88,101,242,.8); }
+    .invite-btn:hover { background: #4752d8; }
+    .sb-footer { border-top: 1px solid var(--topbar-border); padding: 14px 18px; }
+    .status-dot { border-color: var(--panel-bg); }
+
+    /* top bar */
+    .topbar { height: 68px; padding: 0 28px; background: color-mix(in srgb, var(--main-bg) 86%, transparent); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 20; }
+    .tb-title { font-size: 19px; font-weight: 750; letter-spacing: -.015em; }
+    .tb-title-sub { color: var(--muted); font-weight: 500; }
+    .tb-div { background: var(--border); }
+    .tb-sub { font-size: 14px; }
+    .tb-links { display: none; gap: 6px; align-items: center; }
+    .tb-links a { font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 8px; }
+    .tb-links a:hover { color: var(--text); background: var(--card-inner); }
+    .tb-links .tb-invite { background: var(--blurple); color: #fff; }
+    .tb-links .tb-invite:hover { background: #4752d8; color: #fff; }
+    .theme-toggle { background: var(--card); border-color: var(--border); }
+    .ping-pill { background: var(--card); border: 1px solid var(--border); border-radius: 999px; font-variant-numeric: tabular-nums; }
+    .ping-tooltip, .website-tooltip { background: #1b1e26; }
+
+    /* content */
+    .content { padding: 32px 32px 40px; gap: 22px; max-width: 1180px; }
+
+    /* hero status */
+    .banner { position: relative; border-radius: 18px; padding: 26px 28px 26px 64px; font-size: 21px; font-weight: 700; letter-spacing: -.015em; box-shadow: var(--glow); background: var(--card); border: 1px solid var(--border); color: var(--text); overflow: hidden; }
+    .banner::before { content: ""; position: absolute; left: 28px; top: 50%; width: 16px; height: 16px; margin-top: -8px; border-radius: 50%; background: var(--state, var(--green)); box-shadow: 0 0 0 6px var(--state-dim, var(--gdim)); animation: statePulse 2.4s ease-out infinite; }
+    .banner::after { content: ""; position: absolute; inset: 0; background: radial-gradient(600px 160px at 0% 50%, var(--state-dim, var(--gdim)), transparent 70%); pointer-events: none; }
+    .banner.operational { --state: var(--green); --state-dim: var(--gdim); background: var(--card); color: var(--text); border-color: var(--border); }
+    .banner.degraded    { --state: var(--yellow); --state-dim: var(--ydim); background: var(--card); color: var(--text); border-color: color-mix(in srgb, var(--yellow) 35%, var(--border)); }
+    .banner.outage      { --state: var(--red); --state-dim: var(--rdim); background: var(--card); color: var(--text); border-color: color-mix(in srgb, var(--red) 40%, var(--border)); }
+    #banner-icon { display: none; }
+    @keyframes statePulse { 0% { box-shadow: 0 0 0 0 var(--state-dim, var(--gdim)); } 70% { box-shadow: 0 0 0 12px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+    /* cards */
+    .grid2 { gap: 22px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 22px; box-shadow: var(--glow); gap: 12px; }
+    .sec-title { font-size: 15px; font-weight: 700; text-transform: none; letter-spacing: -.005em; color: var(--text); margin-bottom: 4px; }
+    .sec-title a { color: inherit; }
+
+    /* service rows */
+    .mrow { background: transparent; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; gap: 14px; }
+    .mrow:hover { filter: none; background: var(--card-inner); }
+    .sdot { width: 10px; height: 10px; }
+    .sdot.up { box-shadow: 0 0 0 4px var(--gdim); }
+    .sdot.down { box-shadow: 0 0 0 4px var(--rdim); }
+    .sdot.paused { box-shadow: 0 0 0 4px var(--ydim); }
+    .mname { font-size: 15px; font-weight: 650; width: 150px; min-width: 120px; }
+    .bars { max-width: none; gap: 3px; justify-content: flex-end; }
+    .bar { width: 5px; height: 26px; border-radius: 2px; background: var(--bar-empty); flex: none; transition: transform .15s; }
+    .bar:hover { transform: scaleY(1.15); }
+    .badge { font-size: 12.5px; font-weight: 650; padding: 4px 10px; border-radius: 999px; margin-left: 4px; min-width: 92px; text-align: center; }
+    .badge.up { background: var(--gdim); }
+    .badge.down { background: var(--rdim); }
+    .badge.paused { background: var(--ydim); }
+    .badge.unknown { background: var(--card-inner); }
+    .sk-row { background: var(--card-inner); border-radius: 12px; }
+
+    /* incidents */
+    .inc-date-header { font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 650; color: var(--muted); border-top-color: var(--border); }
+    .inc-title { font-size: 15px; }
+    .inc-update-body { font-size: 14px; line-height: 1.6; }
+    .inc-origin-badge { border-radius: 999px; padding: 3px 8px; text-transform: none; letter-spacing: 0; font-size: 11px; }
+    .no-incidents { padding: 28px 0; font-size: 14px; }
+
+    /* important banner */
+    .important-banner { border-bottom: 1px solid color-mix(in srgb, var(--red) 40%, transparent); box-shadow: none; }
+    .important-banner-header { background: linear-gradient(90deg, var(--red), color-mix(in srgb, var(--red) 75%, #000)); }
+
+    /* admin + forms keep working, just softer */
+    .force-row, .lrow { background: var(--card-inner); border: 1px solid var(--border); border-radius: 12px; }
+    .update-form textarea, .sel, .inc-expand-ta { background: var(--input-bg); border-color: var(--input-border); border-radius: 10px; }
+    .post-btn, .oauth-submit { border-radius: 10px; }
+    .oauth-card { border-radius: 18px; border: 1px solid var(--border); }
+    .toast { border-radius: 12px; background: var(--card); border: 1px solid var(--border); border-left-width: 4px; }
+    #save-bar { background: var(--card); }
+
+    /* footer */
+    .footer { border-top: 1px solid var(--topbar-border); background: transparent; font-size: 13px; padding: 18px 32px; }
+
+    /* splash */
+    [data-theme="dark"] #splash { background: #0c0e12; }
+    [data-theme="light"] #splash { background: #f3f4fa; }
+    .splash-title { font-family: "Bricolage Grotesque", "Noto Sans", sans-serif; }
+
+    @media (max-width: 1100px) { .bar:nth-child(-n+10) { display: none; } }
+    @media (max-width: 900px) {
+      .tb-links { display: flex; }
+      .tb-sub, .tb-div, .live-indicator { display: none; }
+      .topbar { padding: 0 16px; gap: 8px; }
+      .content { padding: 20px 16px 32px; }
+      .banner { font-size: 18px; padding: 22px 20px 22px 54px; }
+      .banner::before { left: 22px; }
+      .mname { width: auto; flex: 1; }
+    }
+    @media (max-width: 560px) {
+      .tb-links a:not(.tb-invite) { display: none; }
+      .ping-wrapper { display: none; }
+      .tb-title-sub { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { .banner::before, .ldot { animation: none; } .bar { transition: none; } }
+  </style>
 </head>
 <body>
 <div class="layout">
 
   <div class="sidebar">
+    <a class="sb-brand" href="https://assistbot.xyz/" target="_blank" rel="noopener" aria-label="AssistBot website">
+      <span class="sb-brand-mark" aria-hidden="true"><svg viewBox="0 0 127.14 96.36" fill="currentColor"><path d="M107.7,8.07A105.15,105.15,0,0,0,77.26,0a77.19,77.19,0,0,0-3.3,6.83A96.67,96.67,0,0,0,53.22,6.83,77.19,77.19,0,0,0,49.88,0,105.15,105.15,0,0,0,19.44,8.07C3.66,31.58-1.86,54.65,1,77.53A105.73,105.73,0,0,0,32,96.36a74.37,74.37,0,0,0,6.73-11A68.21,68.21,0,0,1,28.07,79.9c.85-.63,1.67-1.29,2.46-2a75.42,75.42,0,0,0,73.08,0c.79.68,1.61,1.34,2.46,2a68.1,68.1,0,0,1-10.68,5.49,74.61,74.61,0,0,0,6.73,11,105.73,105.73,0,0,0,31.05-18.83C129.83,50.54,123.75,27.77,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53S36.18,40.36,42.45,40.36,53.83,46,53.83,53,48.72,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.24,60,73.24,53S78.41,40.36,84.69,40.36,96.07,46,96.07,53,91,65.69,84.69,65.69Z"/></svg></span>
+      <span class="sb-brand-text"><strong>AssistBot</strong><span>Status</span></span>
+    </a>
     <div class="sb-content">
       <div class="sb-section">
         <div class="sb-label">Bot Services</div>
@@ -571,25 +742,19 @@
     </div>
     
     <div class="invite-box">
-      <div class="website-btn-wrapper">
-        <div class="website-disabled" onclick="handleDisabledClick(this, 'website')">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-          AssistBot Website
-        </div>
-        <div class="website-tooltip">⚠️ Website is under development and is very outdated</div>
-      </div>
-      <div class="website-btn-wrapper">
-        <div class="website-disabled" onclick="handleDisabledClick(this, 'dashboard')">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-          AssistBot Dashboard
-        </div>
-        <div class="website-tooltip">⚠️ Dashboard is currently under development</div>
-      </div>
+      <a class="side-link" href="https://assistbot.xyz/" target="_blank" rel="noopener">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        <span>AssistBot Website</span><svg class="ext" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M8 7h9v9"/></svg>
+      </a>
+      <a class="side-link" href="https://assistbot.xyz/dashboard" target="_blank" rel="noopener">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+        <span>AssistBot Dashboard</span><svg class="ext" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M8 7h9v9"/></svg>
+      </a>
     </div>
     <div class="invite-box" style="padding-bottom: 12px;">
-      <a href="https://discord.com/oauth2/authorize?client_id=1044078182514565210" target="_blank" class="invite-btn">
+      <a href="https://discord.com/oauth2/authorize?client_id=1044078182514565210&amp;scope=bot%20applications.commands&amp;permissions=1374812630246" target="_blank" rel="noopener" class="invite-btn">
         <svg width="16" height="16" viewBox="0 0 127.14 96.36" fill="currentColor"><path d="M107.7,8.07A105.15,105.15,0,0,0,77.26,0a77.19,77.19,0,0,0-3.3,6.83A96.67,96.67,0,0,0,53.22,6.83,77.19,77.19,0,0,0,49.88,0,105.15,105.15,0,0,0,19.44,8.07C3.66,31.58-1.86,54.65,1,77.53A105.73,105.73,0,0,0,32,96.36a74.37,74.37,0,0,0,6.73-11A68.21,68.21,0,0,1,28.07,79.9c.85-.63,1.67-1.29,2.46-2a75.42,75.42,0,0,0,73.08,0c.79.68,1.61,1.34,2.46,2a68.1,68.1,0,0,1-10.68,5.49,74.61,74.61,0,0,0,6.73,11,105.73,105.73,0,0,0,31.05-18.83C129.83,50.54,123.75,27.77,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53S36.18,40.36,42.45,40.36,53.83,46,53.83,53,48.72,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.24,60,73.24,53S78.41,40.36,84.69,40.36,96.07,46,96.07,53,91,65.69,84.69,65.69Z"/></svg>
-        Add Bot to Server
+        Add AssistBot to a server
       </a>
     </div>
 
@@ -609,10 +774,15 @@
 
   <div class="main">
     <div class="topbar">
-      <div class="tb-title">AssistBot</div>
+      <div class="tb-title">AssistBot <span class="tb-title-sub">Status</span></div>
       <div class="tb-div"></div>
       <div class="tb-sub" id="tb-sub">Checking node statuses…</div>
       <div class="admin-indicator" id="admin-indicator">ADMIN MODE</div>
+      <nav class="tb-links" aria-label="AssistBot links">
+        <a href="https://assistbot.xyz/" target="_blank" rel="noopener">Website</a>
+        <a href="https://assistbot.xyz/dashboard" target="_blank" rel="noopener">Dashboard</a>
+        <a class="tb-invite" href="https://discord.com/oauth2/authorize?client_id=1044078182514565210&amp;scope=bot%20applications.commands&amp;permissions=1374812630246" target="_blank" rel="noopener">Add to Discord</a>
+      </nav>
       <!-- Theme Toggle -->
       <div class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode">
         <!-- Moon icon -->
