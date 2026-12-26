@@ -2933,7 +2933,7 @@ async function loadUpdateLog() {
     const data = await res.json();
     _updateLog = Array.isArray(data.entries) ? data.entries : [];
     const v = document.getElementById('ul-version');
-    if (v) v.textContent = data.version ? 'v' + data.version : '';
+    if (v) v.textContent = data.version ? (/^\d/.test(data.version) ? 'v' + data.version : data.version) : '';
     try { localStorage.setItem('assistbot-update-log', JSON.stringify(data)); } catch (e) {}
   } catch (e) {
     // Bot offline: keep showing the last copy this browser saw
