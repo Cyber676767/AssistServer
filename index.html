@@ -621,7 +621,7 @@
 
     .invite-box { padding: 0 14px 6px; display: flex; flex-direction: column; gap: 6px; }
     .side-link { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: var(--text); font-size: 14px; font-weight: 550; border: 1px solid var(--border); background: var(--card); transition: border-color .15s, background .15s; }
-    .side-link span { flex: 1; }
+    .side-link span { flex: 1; text-align: center; }
     .side-link svg { color: var(--muted); flex: none; }
     .side-link .ext { opacity: .55; }
     .side-link:hover { border-color: color-mix(in srgb, var(--blurple) 55%, transparent); background: var(--card-inner); }
@@ -1949,7 +1949,13 @@ function bars(monitor, forcedOverride, discordLevel) {
   if (rt.length > 0) {
     // response_times: value > 0 = up, value = 0 = down/timeout
     const history = rt.slice(0, count).reverse(); // newest on right
-    const padded = Array(Math.max(0, count - history.length)).fill(null).concat(history);
+    // Not enough recent checks yet (e.g. a newer monitor): fill the older slots
+    // from the monitor's overall uptime instead of leaving them grey
+    const missing = Math.max(0, count - history.length);
+    const uptimePct = parseFloat(monitor._uptime || monitor.all_time_uptime_ratio || 100);
+    const downSlots = Math.round(((100 - uptimePct) / 100) * missing);
+    const filler = Array(missing).fill(0).map((_, i) => ({ value: i < downSlots ? 0 : 1 }));
+    const padded = filler.concat(history);
     return `<div class="bars">${padded.map(r => {
       if (!r) return '<div class="bar"></div>';
       return r.value > 0 ? '<div class="bar up"></div>' : '<div class="bar down"></div>';
